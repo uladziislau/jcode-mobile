@@ -19,6 +19,7 @@
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use jcode_mobile_core::agents::{AgentState, AgentsState, LiveTokenKind, LocalAgent, headline};
+use jcode_mobile_core::gateway::{PairPayload, parse_pair_uri};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -28,6 +29,8 @@ pub enum DeepLink {
     /// External shares are untrusted input. This route only fills an editor.
     NewDraft { text: String },
     OpenSession { session_id: String },
+    /// Pair this phone with a self-hosted gateway. No cloud account required.
+    Pair { payload: PairPayload },
 }
 
 static TX: Mutex<Option<UnboundedSender<DeepLink>>> = Mutex::new(None);
@@ -77,6 +80,11 @@ pub fn parse(url: &str) -> Option<DeepLink> {
         })
     };
     match path {
+        "pair" => {
+            let full = format!("jcode://{path}");
+            let full = if query.is_empty() { full } else { format!("{full}?{query}") };
+            parse_pair_uri(&full).map(|payload| DeepLink::Pair { payload })
+        }
         "draft" => {
             let text = param("text")?;
             (!text.trim().is_empty()).then_some(DeepLink::NewDraft { text })
@@ -90,6 +98,28 @@ pub fn parse(url: &str) -> Option<DeepLink> {
             let id = percent_decode(id);
             (!id.is_empty()).then_some(DeepLink::OpenSession { session_id: id })
         }
+    }
+}
+
+#[cfg(test)]
+mod pair_tests {
+    use super::*;
+
+    #[test]
+    fn parses_pair_deep_link() {
+        let link = parse("jcode://pair?host=192.168.1.5&port=7643&code=123456").unwrap();
+        assert!(matches!(
+            link,
+            DeepLink::Pair { payload }
+                if payload.gateway.host == "192.168.1.5"
+                    && payload.gateway.port == 7643
+                    && payload.code == "123456"
+        ));
+    }
+
+    #[test]
+    fn rejects_pair_without_code() {
+        assert!(parse("jcode://pair?host=192.168.1.5").is_none());
     }
 }
 

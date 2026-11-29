@@ -11,7 +11,8 @@ use gpui::{
 };
 use jcode_mobile_core::{
     Account, AccountStore, Config, Connection, ConnectionOutput, ConnectionPhase, LocalIntent,
-    Prefs, PrefsStore, Request, Role, SessionState, ToolStatus, TranscriptEntry, cloud,
+    Prefs, PrefsStore, Request, Role, ServerCredential, SessionState, ToolStatus, TranscriptEntry,
+    cloud,
 };
 
 use crate::text_input::{InputDraft, TextInput, TextInputEvent};
@@ -757,10 +758,51 @@ impl MobileApp {
         self.start_connection_target(resume, working_dir, None, cx);
     }
 
+    fn local_credential() -> Option<ServerCredential> {
+        #[cfg(test)]
+        {
+            None
+        }
+        #[cfg(not(test))]
+        {
+            use jcode_mobile_core::{CredentialStore, FileCredentialStore};
+            FileCredentialStore::default_location().load_all().into_iter().next()
+        }
+    }
+
+    fn start_local_connection(&mut self, credential: ServerCredential, cx: &mut Context<Self>) {
+        if self.offline || self.is_local_chat() {
+            return;
+        }
+        let working_dir = self.new_session_dir(None, None, None);
+        if working_dir.is_some() && self.session.working_dir.is_none() {
+            self.session.working_dir = working_dir.clone();
+        }
+        let mut config = Config::gateway(credential);
+        config.working_dir = working_dir;
+        config.max_reconnect_attempts = Some(6);
+        let (tx, rx) = unbounded();
+        let conn = Connection::start(config, None, move |o| {
+            let _ = tx.unbounded_send(o);
+        });
+        self.connection = Some(conn);
+        self.open_started = Some(std::time::Instant::now());
+        self.stream_motion.reset();
+        self.follow = true;
+        self.screen = Screen::Chat;
+        self.pump(self.active_tab, rx, cx);
+    }
+
     fn start_connection_target(&mut self, resume: Option<String>, working_dir: Option<String>, fork_from: Option<String>, cx: &mut Context<Self>) {
         if self.is_local_chat() { return; }
         self.cancel_voice(cx);
         if self.offline { return; }
+        if self.account.is_none() {
+            if let Some(credential) = Self::local_credential() {
+                self.start_local_connection(credential, cx);
+            }
+            return;
+        }
         self.ensure_account_profile(cx);
         let Some(account) = self.account.clone() else { return };
         let working_dir = self.new_session_dir(resume.as_deref(), working_dir, fork_from.as_deref());

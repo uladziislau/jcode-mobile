@@ -112,6 +112,7 @@ The Android SDK, NDK, JDK, and API 30/35 emulator images remain installed for de
 - [Push notifications](docs/PUSH.md)
 - [iOS extensions](docs/IOS_EXTENSIONS.md)
 - [Connection latency](docs/CONNECTION_LATENCY.md)
+- [Local self-hosted prototype](docs/LOCAL_SELF_HOSTED_PROTOTYPE.md)
 
 ## Contributing
 

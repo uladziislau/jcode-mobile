@@ -32,7 +32,7 @@ impl Gateway {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PairPayload {
     pub gateway: Gateway,
     pub code: String,

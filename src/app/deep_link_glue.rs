@@ -2,7 +2,8 @@
 //! Live Activity mirrors whichever session is busy.
 
 use futures::StreamExt;
-use gpui::Context;
+use gpui::{AppContext, Context};
+use jcode_mobile_core::{CredentialStore, SessionState};
 
 use super::MobileApp;
 use crate::ios_ext::{self, DeepLink};
@@ -172,8 +173,12 @@ impl MobileApp {
             DeepLink::OpenSession { .. } => "session",
             DeepLink::NewSession { .. } => "new",
             DeepLink::NewDraft { .. } => "draft",
+            DeepLink::Pair { .. } => "pair",
         });
         match link {
+            DeepLink::Pair { payload } => {
+                self.pair_gateway(payload, cx);
+            }
             DeepLink::OpenSession { session_id } => self.open_external_session(session_id, None, cx),
             DeepLink::NewDraft { text } => {
                 if self.account.is_none() { return; }
@@ -205,6 +210,55 @@ impl MobileApp {
     pub(super) fn sync_turn_keepalive(&self) {
         #[cfg(target_os = "android")]
         crate::notify::keep_alive(self.turn_keepalive_busy());
+    }
+
+    fn pair_gateway(&mut self, payload: jcode_mobile_core::PairPayload, cx: &mut Context<Self>) {
+        let gateway = payload.gateway;
+        let code = payload.code;
+        let task = cx.background_spawn(async move {
+            let response = jcode_mobile_core::gateway::pair(
+                &gateway,
+                &code,
+                &jcode_mobile_core::credentials::device_id(),
+                "iPhone",
+            )
+            .map_err(|e| e.to_string())?;
+            let credential = jcode_mobile_core::ServerCredential {
+                host: gateway.host.clone(),
+                port: gateway.port,
+                token: response.token,
+                server_name: response.server_name,
+                server_version: response.server_version,
+                paired_at: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs(),
+                working_dir: response.working_dir,
+            };
+            jcode_mobile_core::FileCredentialStore::default_location().save(credential.clone());
+            Ok::<_, String>(credential)
+        });
+        cx.spawn(async move |this, cx| {
+            match task.await {
+                Ok(credential) => {
+                    let _ = this.update(cx, |this, cx| {
+                        this.account = None;
+                        this.session = SessionState::default();
+                        this.sign_in_error = None;
+                        this.start_local_connection(credential, cx);
+                        cx.notify();
+                    });
+                }
+                Err(error) => {
+                    log::warn!("gateway pairing failed: {error}");
+                    let _ = this.update(cx, |this, cx| {
+                        this.sign_in_error = Some(error);
+                        cx.notify();
+                    });
+                }
+            }
+        })
+        .detach();
     }
 
     /// Show every agent on the account in the single Live Activity: the

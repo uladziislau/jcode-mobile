@@ -17,6 +17,7 @@ pub mod diagnostics;
 pub mod credentials;
 pub mod gateway;
 pub mod git_info;
+pub mod local_gateway;
 pub mod routes;
 pub mod voice;
 pub mod session;
@@ -32,6 +33,7 @@ pub use connection::{Config, Connection, Endpoint, Request, TransportFactory};
 pub use credentials::{CredentialStore, FileCredentialStore, ServerCredential};
 pub use prefs::{Prefs, PrefsStore};
 pub use gateway::{Gateway, PairPayload, PairResponse, parse_pair_uri};
+pub use local_gateway::GatewayTransport;
 pub use session::{
     ConnectionOutput, ConnectionPhase, LocalIntent, Role, SessionImage, SessionState, ToolCall, ToolStatus,
     TranscriptEntry,

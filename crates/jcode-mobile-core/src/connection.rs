@@ -53,6 +53,13 @@ impl Config {
     pub fn custom(factory: TransportFactory) -> Self {
         Self::with_endpoint(Endpoint::Custom(factory))
     }
+    /// Connect directly to a paired self-hosted gateway without cloud auth.
+    pub fn gateway(credential: crate::credentials::ServerCredential) -> Self {
+        let factory: TransportFactory = Arc::new(move || {
+            Ok(Box::new(crate::local_gateway::GatewayTransport::connect(&credential)?))
+        });
+        Self::custom(factory)
+    }
     fn with_endpoint(endpoint: Endpoint) -> Self {
         Self {
             endpoint,
@@ -763,6 +770,22 @@ mod tests {
     use serde_json::{Value, json};
     use std::io::{BufRead, BufReader, Write};
     use std::net::{TcpListener, TcpStream};
+
+    #[test]
+    fn gateway_config_uses_a_custom_transport_endpoint() {
+        let credential = crate::ServerCredential {
+            host: "127.0.0.1".into(),
+            port: 7643,
+            token: "secret".into(),
+            server_name: "home".into(),
+            server_version: "1".into(),
+            paired_at: 0,
+            working_dir: None,
+        };
+        let config = Config::gateway(credential);
+        assert!(matches!(config.endpoint, Endpoint::Custom(_)));
+        assert!(!matches!(config.endpoint, Endpoint::Cloud(_)));
+    }
 
     #[test]
     fn error_diagnostics_use_only_kind_and_preserve_retry_policy() {
