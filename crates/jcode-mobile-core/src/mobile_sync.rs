@@ -42,7 +42,9 @@ impl Drop for RequestTiming {
             Some(elapsed),
         );
         // Fixed operation labels only. Never include keys, URLs, IDs or bodies.
-        eprintln!(
+        // On iOS stderr can be unavailable (especially when no console is attached).
+        // eprintln! panics in that case, and a panic inside Drop aborts the process.
+        log::info!(
             "[CLOUD_TIMING] stage=mobile_sync_request operation={} outcome={} duration_ms={:.3}",
             self.operation,
             self.outcome,
